@@ -1,78 +1,67 @@
 /**
  * Google Form Timer Add-on
- * Simple, readable timer for Google Forms quizzes and exams
+ * Main entry point - combines all modules
  */
 
-// Configuration
-const WARNING_PERCENTAGE = 0.1; // Show warning when 10% of time remains
+// Load utility functions
+function formatTime(seconds) {
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  return String(mins).padStart(2, '0') + ':' + String(secs).padStart(2, '0');
+}
 
-// Storage keys
-const STORAGE = {
-  TIME_LIMIT: 'timeLimit',
-  START_TIME: 'startTime',
-  IS_RUNNING: 'isRunning',
-  TIMER_ID: 'timerId'
-};
-
-// Get current form instance
 function getForm() {
   return FormsApp.getActiveForm();
 }
 
-// Get properties service
 function getProperties() {
   return ScriptPropertiesService.getProperties();
 }
 
-// Format seconds to MM:SS
-function formatTime(seconds) {
-  const mins = Math.floor(seconds / 60);
-  const secs = seconds % 60;
-  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-}
-
-// Update form description with timer
 function updateTimerDisplay(timeText) {
   const form = getForm();
   const desc = form.getDescription() || '';
   
   if (desc.includes('⏱ Time:')) {
-    form.setDescription(desc.replace(/⏱ Time: [\d:]+/, `⏱ Time: ${timeText}`));
+    form.setDescription(desc.replace(/⏱ Time: [\d:]+/, '⏱ Time: ' + timeText));
   } else {
-    form.setDescription(`${desc}\n\n⏱ Time: ${timeText}`);
+    form.setDescription(desc + '\n\n⏱ Time: ' + timeText);
   }
 }
 
-// Remove timer from description
 function clearTimerDisplay() {
   const form = getForm();
   const desc = form.getDescription() || '';
   form.setDescription(desc.replace(/\s*⏱ Time: [\d:]+/, '').trim());
 }
 
-// Start the timer
+function showAlert(title, message) {
+  FormApp.getUi().alert(title, message, FormApp.getUi().ButtonSet.OK);
+}
+
+// Main functions
 function startTimer() {
   const props = getProperties();
   
-  if (!props[STORAGE.TIME_LIMIT]) {
-    FormApp.getUi().alert('⚠️ Set time limit first');
+  if (!props.timeLimit) {
+    showAlert('⚠️ Set Time Limit First', 'Please set a time limit before starting.');
     return;
   }
   
-  if (props[STORAGE.IS_RUNNING] === 'true') {
-    FormApp.getUi().alert('⚠️ Timer already running');
+  if (props.isRunning === 'true') {
+    showAlert('⚠️ Already Running', 'Timer is already running.');
     return;
   }
   
-  props[STORAGE.IS_RUNNING] = true;
-  props[STORAGE.START_TIME] = new Date().getTime();
+  props.isRunning = 'true';
+  props.startTime = new Date().getTime();
   
-  let remaining = parseInt(props[STORAGE.TIME_LIMIT]) * 60;
+  let remaining = parseInt(props.timeLimit) * 60;
   
   const timerId = setInterval(() => {
     const currentProps = getProperties();
     
-    if (currentProps[STORAGE.IS_RUNNING] !== 'true') {
+    if (currentProps.isRunning !== 'true') {
       clearInterval(timerId);
       return;
     }
@@ -87,34 +76,32 @@ function startTimer() {
     
     updateTimerDisplay(formatTime(remaining));
     
-    const limit = parseInt(currentProps[STORAGE.TIME_LIMIT]);
-    if (remaining <= limit * WARNING_PERCENTAGE * 60) {
+    const limit = parseInt(currentProps.timeLimit);
+    if (remaining <= limit * 0.1 * 60) {
       FormApp.getUi().alert('⚠️ Warning', 'Time running out!', FormApp.getUi().ButtonSet.OK);
     }
   }, 1000);
   
-  props[STORAGE.TIMER_ID] = timerId;
+  props.timerId = timerId;
 }
 
-// Pause the timer
 function pauseTimer() {
   const props = getProperties();
   
-  if (props[STORAGE.IS_RUNNING] !== 'true') {
-    FormApp.getUi().alert('⚠️ Timer not running');
+  if (props.isRunning !== 'true') {
+    showAlert('⚠️ Not Running', 'Timer is not currently running.');
     return;
   }
   
-  clearInterval(props[STORAGE.TIMER_ID]);
-  props[STORAGE.IS_RUNNING] = false;
-  FormApp.getUi().alert('⏸ Timer paused');
+  clearInterval(props.timerId);
+  props.isRunning = 'false';
+  showAlert('⏸ Timer Paused', 'You can resume later.');
 }
 
-// Set time limit
 function setTimeLimit() {
   const response = FormApp.getUi().prompt(
     'Set Time Limit',
-    'Enter minutes (1-1440):',
+    'Enter time limit in minutes (1-1440):',
     FormApp.getUi().ButtonSet.OK_CANCEL
   );
   
@@ -123,32 +110,31 @@ function setTimeLimit() {
   const minutes = parseInt(response.getResponseText());
   
   if (!minutes || minutes < 1 || minutes > 1440) {
-    FormApp.getUi().alert('❌ Enter valid minutes (1-1440)');
+    showAlert('❌ Invalid', 'Enter a number between 1 and 1440 minutes.');
     return;
   }
   
   resetTimer();
   
   const props = getProperties();
-  props[STORAGE.TIME_LIMIT] = minutes;
-  props[STORAGE.IS_RUNNING] = false;
+  props.timeLimit = minutes;
+  props.isRunning = 'false';
   
   updateTimerDisplay(formatTime(minutes * 60));
-  FormApp.getUi().alert(`✅ Time limit set to ${minutes} minutes`);
+  showAlert('✅ Set', 'Time limit set to ' + minutes + ' minutes.');
 }
 
-// Reset/clear timer
 function resetTimer() {
   const props = getProperties();
   
-  if (props[STORAGE.TIMER_ID]) {
-    clearInterval(props[STORAGE.TIMER_ID]);
+  if (props.timerId) {
+    clearInterval(props.timerId);
   }
   
-  props[STORAGE.TIME_LIMIT] = null;
-  props[STORAGE.START_TIME] = null;
-  props[STORAGE.IS_RUNNING] = false;
-  props[STORAGE.TIMER_ID] = null;
+  props.timeLimit = null;
+  props.startTime = null;
+  props.isRunning = 'false';
+  props.timerId = null;
   
   clearTimerDisplay();
   
@@ -157,32 +143,28 @@ function resetTimer() {
     form.setAcceptingResponses(true);
   }
   
-  FormApp.getUi().alert('🔄 Timer reset');
+  showAlert('🔄 Reset', 'Timer has been reset.');
 }
 
-// Finish timer - close form
 function finishTimer() {
   const props = getProperties();
-  props[STORAGE.IS_RUNNING] = false;
+  props.isRunning = 'false';
   
-  updateTimerDisplay('00:00');
   clearTimerDisplay();
   
   const form = getForm();
   form.setAcceptingResponses(false);
-  form.setDescription(`${form.getDescription()}\n\n⏰ Form closed - Time expired`);
+  form.setDescription(form.getDescription() + '\n\n⏰ Form Closed - Time Expired');
   
-  FormApp.getUi().alert('⏰ Time expired - Form closed');
+  FormApp.getUi().alert('⏰ Time Expired', 'Form closed. No more responses accepted.');
 }
 
-// View timer status
 function viewStatus() {
   const props = getProperties();
   
-  let status = '📊 Timer Status\n';
-  status += '==============\n';
-  status += `Time Limit: ${props[STORAGE.TIME_LIMIT] || 'Not set'} minutes\n`;
-  status += `Status: ${props[STORAGE.IS_RUNNING] === 'true' ? 'Running' : 'Not running'}\n`;
+  let status = '📊 Timer Status\n\n';
+  status += '⏱ Time Limit: ' + (props.timeLimit || 'Not set') + ' minutes\n';
+  status += '▶️ Status: ' + (props.isRunning === 'true' ? 'Running' : 'Not running');
   
   FormApp.getUi().alert('Timer Status', status, FormApp.getUi().ButtonSet.OK);
 }
